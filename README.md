@@ -1,6 +1,6 @@
 # Paradise Resort · Viacha
 
-Sitio para conocer el resort, consultar tarifas y disponibilidad, reservar habitaciones y gestionar la cuenta. La interfaz usa React y conserva las fotos, la guía turística, el calendario y las tres categorías de alojamiento del [proyecto original](https://github.com/kimbafox/RESORT-VIACHA).
+Sitio para conocer el resort, consultar tarifas y disponibilidad, reservar habitaciones y gestionar la cuenta. La interfaz usa React y conserva las fotos, la guía turística, el calendario y las categorías de alojamiento del [proyecto original](https://github.com/kimbafox/RESORT-VIACHA).
 
 ## Iniciar con Docker
 
@@ -134,3 +134,30 @@ Conserva ambos volúmenes SQLite y guarda un respaldo antes de aplicar esta actu
 El sistema registra operaciones verificadas en recepción. Para cobrar en línea se requiere configurar una pasarela, su cuenta comercial, webhooks autenticados y flujos de confirmación y devolución. Esta versión no recopila números de tarjeta ni declara pagado un importe por elegir un método en la web.
 
 El backend conserva dos servicios con composición en `app.js`, modelos y validaciones en `domain`, casos de uso en `application`, SQLite y exportación en `infrastructure`, y adaptadores de operaciones y contratos OpenAPI en `presentation`. La lógica de reservas y pagos calcula importes y verifica cupos en el servidor.
+
+
+## Entrega técnica UCB
+
+- [Requerimientos, matriz, Ishikawa y RNF](docs/01-requisitos.md)
+- [Historias Gherkin](docs/requisitos.feature)
+- [C4, Clean Architecture y SOLID](docs/02-arquitectura.md)
+- [Bases de datos, ER, ORM y migraciones](docs/03-datos.md)
+- [Matriz de defensa y guion de video](docs/04-defensa.md)
+- [Resultados medidos y evidencia de CI](docs/05-evidencia.md)
+
+### Comandos de evidencia
+
+| Comando | Evidencia |
+|---|---|
+| npm ci | Instalación reproducible |
+| npm run test:unit | Reglas, DTO, servicios aislados y JWT |
+| npm run test:integration | API HTTP real, migración y PMS |
+| npm run test:coverage | Cobertura de backend con umbral de 71% |
+| npm run benchmark | Latencia p95 de consultas locales concurrentes |
+| npm run db:demo | SQLite sintético, DDL, PK/FK e integridad |
+| npm run build | Compilación React/Vite |
+| docker compose up --build -d --wait | Tres contenedores y healthchecks |
+
+Flujo Git: feature/* -> PR a develop (integración de equipo) -> release/* -> main (producción); correcciones en fix/* con PR, sin reescribir historia. La revisión actual se realiza como PR de feature a main para preservar el despliegue existente y revisar los cambios antes de fusionar.
+
+El backend usa Express, Drizzle ORM, better-sqlite3, jsonwebtoken y DTO con validación estricta. Los errores siguen Problem Details (RFC 7807, actualizado por RFC 9457), con message compatible con la SPA.

@@ -9,7 +9,7 @@ export function ResortCatalog({session}){
  const edit=item=>{setEditing(item);setNotice('');setError('')};
  async function save(e){
   e.preventDefault();const fields=Object.fromEntries(new FormData(e.currentTarget));setBusy(true);setError('');setNotice('');
-  try{await request(booking+'/pms/resort-catalog',{method:'PUT',token:session.token,data:{...fields,kind,price:Number(fields.price),capacity:Number(fields.capacity),enabled:fields.enabled==='true',slots:(fields.slots||'').split(',').map(s=>s.trim()).filter(Boolean)}});setNotice('Catálogo actualizado. Los nuevos precios se aplicarán a futuras solicitudes.');setEditing(null);await load()}catch(e){setError(e.message)}finally{setBusy(false)}
+  try{await request(booking+'/pms/resort-catalog',{method:'PUT',token:session.token,data:{...fields,kind,price:Number(fields.price),enabled:fields.enabled==='true',...(kind==='experience'?{capacity:Number(fields.capacity),slots:(fields.slots||'').split(',').map(s=>s.trim()).filter(Boolean)}:{})}});setNotice('Catálogo actualizado. Los nuevos precios se aplicarán a futuras solicitudes.');setEditing(null);await load()}catch(e){setError(e.message)}finally{setBusy(false)}
  }
  return <section className="panel"><h2>Ofertas y tarifas públicas</h2><p>Los cambios se reflejan en las nuevas reservas; las reservas anteriores conservan su importe.</p>
   <div className="guest-tabs"><button aria-pressed={kind==='room'} onClick={()=>{setKind('room');setEditing(null)}}>Habitaciones</button><button aria-pressed={kind==='experience'} onClick={()=>{setKind('experience');setEditing(null)}}>Actividades</button></div>

@@ -1,3 +1,4 @@
+import {ExperienceBookingDto,PaymentDto} from './dto.js';
 import { body, HttpError, json } from '../../shared/http.js';
 
 function requireRole(jwt, req, roles) {
@@ -19,7 +20,7 @@ export function operationsRoutes(service, jwt, renderReport) {
       if (method === 'GET') {
         json(res, 200, { success: true, reservations: service.bookings(owner) });
       } else {
-        const result = service.create(owner, await body(req), req.headers['idempotency-key']);
+        const result = service.create(owner, ExperienceBookingDto.parse(await body(req)), req.headers['idempotency-key']);
         json(res, result.replay ? 200 : 201, { success: true, reservation: result.reservation });
       }
     } else if (method === 'DELETE' && /^\/experience-bookings\/\d+$/.test(path)) {
@@ -46,7 +47,7 @@ export function operationsRoutes(service, jwt, renderReport) {
       if (method === 'GET') {
         json(res, 200, { success: true, events: service.events(id) });
       } else {
-        const input = await body(req);
+        const input = PaymentDto.parse(await body(req));
         if(input.action==='reembolsar') requireRole(jwt, req, ['admin','manager','finance']);
         json(res, 200, { success: true, payment: service.settle(id, actor, input) });
       }

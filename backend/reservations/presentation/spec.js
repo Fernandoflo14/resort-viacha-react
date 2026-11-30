@@ -1,5 +1,6 @@
 import { array, document, integer, object, ok, operation, pathParam, ref, string } from '../../shared/openapi.js';
 import { maxGuests, maxNights, rooms, paymentMethods } from '../domain/rooms.js';
+import { pmsPaths } from './pms-openapi.js';
 import { operationsPaths } from './operations-openapi.js';
 
 const room = string({ enum: rooms.map(({ id }) => id) });
@@ -11,7 +12,7 @@ const input = object({
 const reservation = object({
   id: integer(), code: string(), roomName: string(), ...input.properties,
   nights: integer({ minimum: 1, maximum: maxNights }), total: integer({ description: 'Importe en bolivianos' }),
-  status: string({ enum: ['confirmada', 'cancelada'] }), createdAt: string(),
+  status: string({ enum: ['confirmada', 'cancelada'] }), bookingState:string({enum:['pendiente_pago','confirmada','cancelada']}), createdAt: string(),
 });
 const roomShape = object({ id: room, name: string(), price: integer(), stock: integer(), image: string() });
 const result = ok({ reservation: ref('Reservation') });
@@ -23,6 +24,7 @@ const create = operation('Crear una reserva', {
 create.responses[200] = { description: 'Reintento de una solicitud ya guardada', content: { 'application/json': { schema: result } } };
 export const spec = document('Resort Viacha · Reservas', {
   ...operationsPaths,
+  ...pmsPaths,
   '/rooms': { get: operation('Consultar habitaciones y tarifas', { output: ok({ rooms: array(ref('Room')) }) }) },
   '/availability/{room}': { get: operation('Consultar fechas sin cupo por habitación', {
     output: ok({ fullDates: array(date) }), parameters: [pathParam('room', room)], errors: [[404, 'Habitación no encontrada']],
@@ -36,3 +38,4 @@ export const spec = document('Resort Viacha · Reservas', {
     output: ok({ message: string() }), errors: [[404, 'Reserva no encontrada'], [409, 'La estadía ya comenzó']],
   }) },
 }, { Room: roomShape, Reservation: reservation });
+

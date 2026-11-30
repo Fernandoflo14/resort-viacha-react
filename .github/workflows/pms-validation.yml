@@ -1,9 +1,9 @@
-name: PMS validation
+name: Engineering validation
 on:
   push:
-    branches: [pms-v3-operaciones, resort-luxury-v4, main]
+    branches: [main, develop, 'feature/**', 'release/**', 'fix/**']
   pull_request:
-    branches: [main]
+    branches: [main, develop]
 permissions:
   contents: read
 jobs:
@@ -16,5 +16,18 @@ jobs:
           node-version: '24.11.1'
           cache: npm
       - run: npm ci
-      - run: npm test
+      - run: npm run test:unit
+      - run: npm run test:coverage
       - run: npm run build
+      - run: npm run benchmark
+      - run: docker compose config --quiet
+        env:
+          JWT_SECRET: synthetic_ci_key_only_not_used_in_production_2026
+      - run: docker compose up --build -d --wait
+        env:
+          JWT_SECRET: synthetic_ci_key_only_not_used_in_production_2026
+      - run: curl --fail --retry 10 --retry-delay 2 http://localhost:3000/health
+      - if: always()
+        run: docker compose down -v
+        env:
+          JWT_SECRET: synthetic_ci_key_only_not_used_in_production_2026

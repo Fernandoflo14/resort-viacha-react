@@ -7,3 +7,7 @@ backups
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+
+.npm-cache
+coverage

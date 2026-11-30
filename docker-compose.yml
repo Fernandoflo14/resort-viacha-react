@@ -6,6 +6,7 @@ services:
     command: ["node", "backend/auth/server.js"]
     environment:
       JWT_SECRET: ${JWT_SECRET:?Configura JWT_SECRET en .env}
+      CORS_ORIGINS: "${CORS_ORIGINS:-}"
       AUTH_DB: /data/auth.sqlite
       ADMIN_USER_IDS: "${ADMIN_USER_IDS:-}"
       STAFF_USER_IDS: "${STAFF_USER_IDS:-}"
@@ -26,6 +27,7 @@ services:
     command: ["node", "backend/reservations/server.js"]
     environment:
       JWT_SECRET: ${JWT_SECRET:?Configura JWT_SECRET en .env}
+      CORS_ORIGINS: "${CORS_ORIGINS:-}"
       RESERVATIONS_DB: /data/reservas.sqlite
     volumes:
       - reservas_data:/data
@@ -71,3 +73,8 @@ services:
 volumes:
   auth_data:
   reservas_data:
+
+
+networks:
+  default:
+    driver: bridge
