@@ -143,6 +143,7 @@ El backend conserva dos servicios con composición en `app.js`, modelos y valida
 - [C4, Clean Architecture y SOLID](docs/02-arquitectura.md)
 - [Bases de datos, ER, ORM y migraciones](docs/03-datos.md)
 - [Matriz de defensa y guion de video](docs/04-defensa.md)
+- [Resultados medidos y evidencia de CI](docs/05-evidencia.md)
 
 ### Comandos de evidencia
 

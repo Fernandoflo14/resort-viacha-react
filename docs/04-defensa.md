@@ -10,7 +10,7 @@
 | 4. Persistencia (15) | Drizzle ORM, infrastructure/entities.js y repositorios, 03-datos.md, migraciones, SQL y db:demo |
 | 5. Contenedores y nube (15) | Dockerfile y Dockerfile.backend multi stage, Compose bridge y salud; Railway existente (verificar con docente si exige AWS/Render específicamente) |
 | 6. Seguridad, SQA y CI/CD (15) | JWT, roles/propiedad, límites, CORS, hash, pruebas y cobertura; workflow |
-| 7. Documentación y Git Flow (10) | Repo público, README, OpenAPI, rama feature y revisión; video pendiente de grabación |
+| 7. Documentación y Git Flow (10) | Repo público, README, OpenAPI, rama feature y revisión; video de demostración de 5:40 entregado por separado |
 
 ## Guion de demostración de 8 minutos
 
@@ -24,7 +24,7 @@
 8. 6:40–7:30: ejecutar npm run benchmark y docker compose ps; mostrar health y red bridge.
 9. 7:30–8:00: mostrar GitHub Actions, PR y los archivos de entrega.
 
-Este guion es preparación para la grabación; no equivale a un video realizado.
+Se entregó aparte Paradise_Resort_Demostracion_Tecnica.mp4 (5:40, 17 escenas). Capturas del sistema local funcionando y subtítulos; sin narración de voz. El guion sirve además para una defensa oral en vivo.
 
 ## Seguridad (explicación para exposición)
 
