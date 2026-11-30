@@ -1,45 +1,28 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
-import { HttpError } from './http.js';
+import jwt from 'jsonwebtoken';
+import { ApplicationError } from './application-error.js';
 
-const encode = (payload) => Buffer.from(JSON.stringify(payload)).toString('base64url');
-const header = encode({ alg: 'HS256', typ: 'JWT' });
-const now = () => Math.floor(Date.now() / 1000);
-
+const issuer='resort-viacha-auth', audience='resort-viacha';
+const roles=['guest','admin','staff','manager','housekeeping','maintenance','services','finance'];
+const ttl=7200;
 export function tokens(secret) {
-  if (!secret || Buffer.byteLength(secret) < 32) {
-    throw new Error('Configura JWT_SECRET con una clave aleatoria de al menos 32 bytes.');
-  }
-  const sign = (data) => createHmac('sha256', secret).update(data).digest();
+  if (!secret || Buffer.byteLength(secret)<32) throw new Error('Configura JWT_SECRET con una clave aleatoria de al menos 32 bytes.');
   return {
-    issue(id, role = 'guest') {
-      const iat = now();
-      const input = header + '.' + encode({
-        iss: 'resort-viacha-auth', aud: 'resort-viacha', sub: String(id), iat, exp: iat + 7200, role,
-      });
-      return input + '.' + sign(input).toString('base64url');
+    issue(id,role='guest') {
+      if (!Number.isSafeInteger(id)||id<1||!roles.includes(role)) throw new Error('Identidad no válida.');
+      return jwt.sign({role},secret,{algorithm:'HS256',issuer,audience,subject:String(id),expiresIn:ttl});
     },
     identity(req) {
-      const match = /^Bearer ([\w-]+)\.([\w-]+)\.([\w-]+)$/i.exec(req.headers.authorization || '');
-      const denied = new HttpError(401, 'Inicia sesión o vuelve a ingresar si tu sesión expiró.');
-      if (!match || match[1] !== header || match[2].length > 1024 || match[3].length !== 43) throw denied;
-      const signature = Buffer.from(match[3], 'base64url');
-      if (signature.length !== 32 || !timingSafeEqual(signature, sign(match[1] + '.' + match[2]))) throw denied;
-      let claims;
+      const match=/^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(req.headers.authorization||'');
+      const denied=new ApplicationError(401,'Inicia sesión o vuelve a ingresar si tu sesión expiró.');
+      if(!match||match[1].length>2048)throw denied;
       try {
-        claims = JSON.parse(Buffer.from(match[2], 'base64url').toString('utf8'));
-      } catch {
-        throw denied;
-      }
-      const id = Number(claims?.sub);
-      if (!Number.isSafeInteger(id) || id < 1 || claims.sub !== String(id) ||
-          claims.iss !== 'resort-viacha-auth' || claims.aud !== 'resort-viacha' ||
-          !Number.isSafeInteger(claims.exp) || claims.exp <= now()) throw denied;
-      const role = ['admin', 'staff', 'manager', 'housekeeping', 'maintenance', 'services', 'finance'].includes(claims.role) ? claims.role : 'guest';
-      return { id, role };
+        const claims=jwt.verify(match[1],secret,{algorithms:['HS256'],issuer,audience,maxAge:ttl});
+        const id=Number(claims?.sub),now=Math.floor(Date.now()/1000);
+        if(!Number.isSafeInteger(id)||id<1||claims.sub!==String(id)||!roles.includes(claims.role)||
+          !Number.isSafeInteger(claims.iat)||claims.iat>now||!Number.isSafeInteger(claims.exp)||claims.exp-claims.iat>ttl)throw denied;
+        return {id,role:claims.role};
+      }catch{throw denied;}
     },
-    owner(req) {
-      return this.identity(req).id;
-    },
+    owner(req){return this.identity(req).id;},
   };
 }
-

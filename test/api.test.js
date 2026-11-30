@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
+import { request } from 'node:http';
+import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { authService } from '../backend/auth/app.js';
@@ -15,27 +16,28 @@ import { frontendServer } from '../frontend/server.js';
 const secret = 'secret-used-only-in-the-test-suite-2026';
 const date = offset => dateText(Date.parse(today() + 'T00:00:00Z') + offset * 86_400_000);
 
-function call(server, url, { method = 'GET', data, token, key, contentType = 'application/json', raw } = {}) {
+const started = new WeakMap();
+async function call(server, url, { method = 'GET', data, token, key, contentType = 'application/json', raw } = {}) {
+  if (!started.has(server)) {
+    server.listen(0, '127.0.0.1');
+    started.set(server, once(server, 'listening').then(() => server.unref()));
+  }
+  await started.get(server);
+  const payload = raw ?? (data === undefined ? undefined : JSON.stringify(data));
   return new Promise((resolve, reject) => {
-    const req = Readable.from(data || raw ? [Buffer.from(raw ?? JSON.stringify(data))] : []);
-    req.url = url;
-    req.method = method;
-    req.headers = {
-      ...(data || raw ? { 'content-type': contentType } : {}),
-      ...(token ? { authorization: 'Bearer ' + token } : {}),
-      ...(key ? { 'idempotency-key': key } : {}),
-    };
-    const response = {
-      headers: {}, setHeader(name, value) { this.headers[name] = value; },
-      writeHead(status, headers) { this.status = status; Object.assign(this.headers, headers); return this; },
-      end(result) {
-        let data = result;
-        try { data = JSON.parse(result); } catch {}
-        resolve({ status: this.status, data, headers: this.headers });
-      },
-      destroy: reject,
-    };
-    server.emit('request', req, response);
+    const req = request({hostname:'127.0.0.1',port:server.address().port,path:url,method,
+      agent:false,headers:{...(payload!==undefined?{'content-type':contentType,'content-length':Buffer.byteLength(payload)}:{}),
+      ...(token?{authorization:'Bearer '+token}:{}),...(key?{'idempotency-key':key}:{})}},response=>{
+      const chunks=[];
+      response.on('data', part=>chunks.push(part));
+      response.on('end',()=>{
+        const raw=Buffer.concat(chunks); let value=response.headers['content-type']?.includes('application/pdf')?raw:raw.toString();
+        try { value=JSON.parse(value); } catch {}
+        resolve({status:response.statusCode,data:value,headers:{...response.headers,Location:response.headers.location,'Content-Type':response.headers['content-type']}});
+      });
+      response.on('error',reject);
+    });
+    req.on('error',reject);req.end(payload);
   });
 }
 
@@ -49,12 +51,13 @@ function setup(t) {
     services.add(auth).add(booking);
     return { auth, booking };
   }
-  function close(service) {
-    service.emit('close');
+  async function close(service) {
     services.delete(service);
+    if (service.listening) await new Promise((resolve,reject)=>service.close(error=>error?reject(error):resolve()));
+    else service.emit('close');
   }
-  t.after(() => {
-    for (const service of services) close(service);
+  t.after(async () => {
+    for (const service of services) await close(service);
     rmSync(directory, { recursive: true, force: true });
   });
   return { directory, paths, open, close };
@@ -83,7 +86,7 @@ test('registro concurrente, validación, autenticación y persistencia de perfil
   const saved = await call(first.auth, '/api/auth/profile', { method: 'PUT', token, data: { name: ' Ana ', profileImage } });
   assert.equal(saved.data.user.name, 'Ana');
   await call(first.auth, '/api/auth/profile', { method: 'PUT', token, data: { description: 'Me gusta Viacha.' } });
-  close(first.auth); close(first.booking);
+  await close(first.auth); await close(first.booking);
   const second = open();
   const login = await call(second.auth, '/api/auth/login', { method: 'POST', data: makeCredentials(user.email) });
   assert.equal(login.status, 200);
@@ -118,7 +121,7 @@ test('reservas simultáneas, reintentos, cancelación y aislamiento de usuarios'
   assert.deepEqual((await call(first.booking, '/api/booking/reservations', { token: bob.token })).data.reservations, []);
   assert.equal((await call(first.booking, url, { method: 'DELETE', token: alice.token })).status, 200);
   assert.deepEqual((await call(first.booking, '/api/booking/availability/estandar')).data.fullDates, []);
-  close(first.auth); close(first.booking);
+  await close(first.auth); await close(first.booking);
   const second = open();
   const after = await call(second.booking, '/api/booking/reservations', { token: alice.token });
   assert.equal(after.data.reservations.length, 3);
@@ -128,7 +131,7 @@ test('reservas simultáneas, reintentos, cancelación y aislamiento de usuarios'
 test('catálogo configurable y confirmación solo después del cobro',async t=>{
   const {open,close}=setup(t);let first=open();
   await register(first.auth,'admin@demo.example');const guest=(await register(first.auth,'guest@demo.example')).data;
-  close(first.auth);close(first.booking);first=open({adminIds:'1'});
+  await close(first.auth);await close(first.booking);first=open({adminIds:'1'});
   const admin=(await call(first.auth,'/api/auth/login',{method:'POST',data:makeCredentials('admin@demo.example')})).data;
   const catalog='/api/booking/pms/resort-catalog';
   assert.equal((await call(first.booking,catalog,{token:guest.token})).status,403);
@@ -178,7 +181,7 @@ test('una cuenta con hash bcrypt del proyecto anterior puede volver a iniciar se
   }
   const { paths, open, close } = setup(t);
   const initial = open();
-  close(initial.auth);
+  await close(initial.auth);
   const db = new DatabaseSync(paths.auth);
   const digest = await bcrypt.hash('legacy-password', 4);
   db.prepare('INSERT INTO users (email, password_hash) VALUES (?, ?)').run('cuentaviacha@gmail.com', digest);
@@ -212,6 +215,7 @@ test('el frontend devuelve el HTML de React en inicio y entradas antiguas', asyn
   const { directory } = setup(t);
   writeFileSync(join(directory, 'index.html'), '<div id="root"></div>');
   const frontend = frontendServer({ staticDir: directory });
+  t.after(()=>new Promise(resolve=>frontend.close(resolve)));
   for (const path of ['/', '/precios.html', '/usuario.html']) {
     assert.equal((await call(frontend, path, { method: 'HEAD' })).status, 200);
   }
@@ -221,9 +225,10 @@ test('el frontend devuelve el HTML de React en inicio y entradas antiguas', asyn
 });
 
 
-test('la comprobación pública falla si faltan los servicios de backend', async () => {
+test('la comprobación pública falla si faltan los servicios de backend', async t => {
   const frontend = frontendServer({ auth: 'http://127.0.0.1:1', reservations: 'http://127.0.0.1:1' });
   const health = await call(frontend, '/health');
+  t.after(()=>new Promise(resolve=>frontend.close(resolve)));
   assert.equal(health.status, 503);
   assert.deepEqual(health.data, { status: 'unavailable' });
 });
@@ -235,7 +240,7 @@ test('experiencias, control de cupo, roles, cobro, cancelación y reembolso', as
   const signIn = email => call(first.auth, '/api/auth/login', { method: 'POST', data: makeCredentials(email) });
   const registerAs = async email => {
     const result = await call(first.auth, '/api/auth/register', {
-      method: 'POST', data: { ...makeCredentials(email), role: 'admin' },
+      method: 'POST', data: makeCredentials(email),
     });
     assert.equal(result.data.user.role, 'guest');
     return result.data;
@@ -243,8 +248,8 @@ test('experiencias, control de cupo, roles, cobro, cancelación y reembolso', as
   await registerAs('admin@example.test');
   await registerAs('staff@example.test');
   const guest = await registerAs('guest@example.test');
-  close(first.auth);
-  close(first.booking);
+  await close(first.auth);
+  await close(first.booking);
   first = open({ adminIds: '1', staffIds: '2' });
   const admin = (await signIn('admin@example.test')).data;
   const staff = (await signIn('staff@example.test')).data;
@@ -260,7 +265,7 @@ test('experiencias, control de cupo, roles, cobro, cancelación y reembolso', as
   assert.equal((await call(first.booking, base + '/operations/history', { token: admin.token })).status, 200);
   const available = base + '/experiences/cocteleria/slots?day=' + date(3);
   assert.equal((await call(first.booking, available)).data.slots[0].remaining, 10);
-  const input = { service: 'cocteleria', day: date(3), slot: '17:00', guests: 6, method: 'qr', amount: 1 };
+  const input = { service: 'cocteleria', day: date(3), slot: '17:00', guests: 6, method: 'qr' };
   const create = (key, data = input) => call(first.booking, base + '/experience-bookings', { method: 'POST', token: guest.token, data, key });
   const attempts = await Promise.all([create('attempt-1'), create('attempt-2')]);
   assert.deepEqual(attempts.map(result => result.status).sort(), [201, 409]);
@@ -298,8 +303,8 @@ test('experiencias, control de cupo, roles, cobro, cancelación y reembolso', as
   const exportResult = await call(first.booking, pdf, { token: admin.token });
   assert.equal(exportResult.headers['Content-Type'], 'application/pdf');
   assert.ok(exportResult.data.subarray(0, 8).equals(Buffer.from('%PDF-1.4')));
-  close(first.auth);
-  close(first.booking);
+  await close(first.auth);
+  await close(first.booking);
   const second = open({ adminIds: '1', staffIds: '2' });
   const restarted = await call(second.booking, history, { token: admin.token });
   assert.equal(restarted.data.summary.refunded, 510);
@@ -326,10 +331,74 @@ test('actualiza una base de reservas v2 conservando historial e idempotencia', a
   assert.equal((await book(first.booking, standard(), guest.token, 'migration-key')).data.reservation.id, 17);
   const newer = await book(first.booking, { ...standard(), room: 'terraza' }, guest.token, 'new-room-key');
   assert.equal(newer.data.reservation.id, 41);
-  close(first.auth);
-  close(first.booking);
+  await close(first.auth);
+  await close(first.booking);
   const second = open();
   const result = await call(second.booking, '/api/booking/payments', { token: guest.token });
   assert.deepEqual(result.data.payments.map(row => row.status), ['pendiente', 'historica']);
 });
 
+
+test('contratos HTTP de empleados, DTO y Problem Details', async t => {
+  const {open,close}=setup(t);
+  let first=open();
+  await register(first.auth,'admin@engineering.test');
+  await close(first.auth);await close(first.booking);
+  first=open({adminIds:'1'});
+  const login=await call(first.auth,'/login',{method:'POST',data:makeCredentials('admin@engineering.test')});
+  const token=login.data.token;
+  const created=await call(first.auth,'/staff',{method:'POST',token,data:{...makeCredentials('employee@engineering.test'),name:'Personal prueba',department:'Recepción',role:'staff'}});
+  assert.equal(created.status,201);
+  assert.equal((await call(first.auth,'/staff',{token})).data.employees.length,2);
+  const id=created.data.employee.id;
+  const changed=await call(first.auth,'/staff/'+id,{method:'PUT',token,data:{name:'Personal actualizado',department:'Servicios',role:'services',active:true}});
+  assert.equal(changed.data.employee.role,'services');
+  assert.equal((await call(first.auth,'/customers',{token})).status,200);
+  const invalid=await call(first.auth,'/profile',{method:'PUT',token,data:{name:123}});
+  assert.equal(invalid.status,400);
+  assert.match(invalid.headers['content-type'],/application\/problem\+json/);
+  assert.equal(invalid.data.status,400);assert.equal(invalid.data.instance,'/profile');
+  const swagger=await call(first.auth,'/openapi.json');
+  assert.ok(swagger.data.paths['/staff/{id}'].put);
+  const bookingSpec=await call(first.booking,'/openapi.json');
+  assert.ok(bookingSpec.data.paths['/pms/stays/{id}/check-out'].post);
+});
+
+test('PMS mediante HTTP real: reserva, cobro, llegada, consumos, salida y limpieza',async t=>{
+ const {open,close}=setup(t);
+ let first=open();
+ await register(first.auth,'admin@pms.test');
+ const guest=(await register(first.auth,'guest@pms.test')).data;
+ await close(first.auth);await close(first.booking);
+ first=open({adminIds:'1'});
+ const admin=(await call(first.auth,'/login',{method:'POST',data:makeCredentials('admin@pms.test')})).data;
+ const b=first.booking;
+ const send=(path,data,token=admin.token,method='POST')=>call(b,path,{method,data,token});
+ const req=await book(b,{...standard(),checkIn:date(0),checkOut:date(1),paymentMethod:'qr'},guest.token);
+ assert.equal(req.status,201);
+ assert.equal(req.data.reservation.bookingState,'pendiente_pago');
+ const settings=await send('/pms/payment-settings',{beneficiary:'Demo',instructions:'Verificar transferencia'},admin.token,'PUT');
+ assert.equal(settings.status,200);
+ const payment=(await call(b,'/payments',{token:guest.token})).data.payments[0];
+ const proof=await send('/pms/proofs',{paymentId:payment.id,reference:'PMS-TEST-QR'},guest.token);
+ assert.equal(proof.status,201);
+ const verified=await send('/pms/proofs/'+proof.data.data.id+'/review',{approve:true});
+ assert.equal(verified.status,200);
+ const dashboard=(await call(b,'/pms/dashboard',{token:admin.token})).data.data;
+ const room=dashboard.rooms.find(r=>r.category==='estandar');
+ const arrival=await send('/pms/check-in',{reservationId:req.data.reservation.id,roomId:room.id});
+ assert.equal(arrival.status,201);
+ const stay=arrival.data.data.stay.id;
+ const item=dashboard.catalog.find(p=>p.name==='Desayuno');
+ assert.equal((await send('/pms/stays/'+stay+'/charges',{productId:item.id,quantity:2})).status,200);
+ const folio=(await call(b,'/pms/stays/'+stay,{token:guest.token})).data.data;
+ assert.equal(folio.balance,item.price_cents*2);
+ assert.equal((await send('/pms/stays/'+stay+'/payments',{amountCents:folio.balance,method:'efectivo',reference:'PMS-TEST-CASH'})).status,200);
+ const finished=await call(b,'/pms/stays/'+stay+'/check-out',{token:admin.token,method:'POST'});
+ assert.equal(finished.data.data.stay.status,'finalizado');
+ const task=(await call(b,'/pms/dashboard',{token:admin.token})).data.data.tasks[0];
+ await send('/pms/tasks/'+task.id,{status:'en_proceso'},admin.token,'PUT');
+ assert.equal((await send('/pms/tasks/'+task.id,{status:'finalizada'},admin.token,'PUT')).data.data.status,'finalizada');
+ const mine=await call(b,'/pms/mine',{token:guest.token});
+ assert.equal(mine.data.data.stays[0].stay.status,'finalizado');
+});

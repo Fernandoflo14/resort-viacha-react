@@ -1,25 +1,17 @@
-const userFields = 'id, email, name, description, profile_image AS profileImage, created_at AS createdAt';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { eq } from 'drizzle-orm';
+import { users, userFields } from './entities.js';
 
 export function userRepository(db) {
-  const select = db.prepare(`SELECT ${userFields} FROM users WHERE id = ?`);
-  const login = db.prepare(`SELECT ${userFields}, password_hash AS passwordHash FROM users WHERE email = ?`);
-  const create = db.prepare(`INSERT INTO users (email, password_hash) VALUES (?, ?) RETURNING ${userFields}`);
-  const update = db.prepare(`UPDATE users SET name = COALESCE(?, name), description = COALESCE(?, description),
-    profile_image = COALESCE(?, profile_image) WHERE id = ? RETURNING ${userFields}`);
-
+  const orm = drizzle(db);
   return {
-    find: id => select.get(id),
-    byEmail: email => login.get(email),
-    create(email, passwordHash) {
-      try {
-        return create.get(email, passwordHash);
-      } catch (error) {
-        if (error.errcode === 2067) return null;
-        throw error;
-      }
+    find: id => orm.select(userFields).from(users).where(eq(users.id,id)).get(),
+    byEmail: email => orm.select({...userFields,passwordHash:users.passwordHash}).from(users).where(eq(users.email,email)).get(),
+    create(email,passwordHash) {
+      return orm.insert(users).values({email,passwordHash}).onConflictDoNothing({target:users.email}).returning(userFields).get() ?? null;
     },
-    update(id, fields) {
-      return update.get(fields.name ?? null, fields.description ?? null, fields.profileImage ?? null, id);
+    update(id,fields) {
+      return orm.update(users).set(fields).where(eq(users.id,id)).returning(userFields).get();
     },
   };
 }

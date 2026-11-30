@@ -1,4 +1,6 @@
 import { createServer } from 'node:http';
+import express from 'express';
+import { problemDetails } from './problem.js';
 import { readFile } from 'node:fs/promises';
 import { ApplicationError } from './application-error.js';
 
@@ -49,9 +51,22 @@ function docs(res, prefix) {
 }
 
 export function api({ db, route, spec, prefix }) {
-  const server = createServer(async (req, res) => {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    try {
+    res.setHeader('Vary', 'Origin');
+    const origin = req.headers.origin;
+    const allowed = (process.env.CORS_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
+    if (origin && allowed.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Idempotency-Key');
+      if (req.method === 'OPTIONS') return res.status(204).end();
+    }
+    next();
+  });
+  app.use(async (req, res) => {
       const pathname = new URL(req.url, 'http://localhost').pathname;
       const externalPath = pathname.startsWith(prefix + '/');
       const path = externalPath ? pathname.slice(prefix.length) : pathname;
@@ -73,13 +88,16 @@ export function api({ db, route, spec, prefix }) {
       }
       if (await route(req, res, path)) return;
       throw new HttpError(404, 'Ruta no encontrada.');
-    } catch (error) {
-      if (res.destroyed) return;
-      if (!(error instanceof HttpError)) console.error(error);
-      const status = error instanceof HttpError ? error.status : 500;
-      json(res, status, { success: false, message: status === 500 ? 'No se pudo completar la operación.' : error.message });
-    }
   });
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    if (res.destroyed) return;
+    if (!(error instanceof HttpError)) console.error(error);
+    const problem = problemDetails(error, req.path);
+    res.writeHead(problem.status, {'Content-Type':'application/problem+json; charset=utf-8','Cache-Control':'no-store'});
+    res.end(JSON.stringify(problem));
+  });
+  const server = createServer(app);
   server.on('close', () => db.close());
   return server;
 }
@@ -90,3 +108,4 @@ export function listen(server, port) {
     process.once(signal, () => server.close());
   }
 }
+

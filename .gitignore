@@ -6,3 +6,7 @@ data/
 *.sqlite-wal
 *.sqlite-shm
 backups/
+
+
+.npm-cache/
+coverage/

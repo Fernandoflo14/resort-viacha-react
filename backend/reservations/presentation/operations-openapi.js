@@ -2,7 +2,7 @@ import { array, integer, object, ok, operation, pathParam, string } from '../../
 import { experiences } from '../domain/experiences.js';
 
 const date = string({ format: 'date' });
-const experienceId = string({ enum: experiences.map(item => item.id) });
+const experienceId = string({ description:'Identificador publicado en el catálogo', pattern:'^[a-z0-9-]+$' });
 const id = pathParam('id', integer({ minimum: 1 }));
 const day = { name: 'day', in: 'query', required: true, schema: date };
 const range = ['from', 'to'].map(name => ({ name, in: 'query', schema: date }));
@@ -20,7 +20,7 @@ const input = object({ service: experienceId, day: date, slot: string({ example:
 const reserved = object({
   id: integer(), user_id: integer(), code: string(), name: string(), service: experienceId, day: date,
   slot: string(), guests: integer(), total: integer(), payment_method: method,
-  status: string({ enum: ['confirmada', 'cancelada'] }), created_at: string(),
+  status: string({ enum: ['confirmada', 'cancelada'] }), bookingState:string({enum:['pendiente_pago','confirmada','cancelada']}), created_at: string(),
 });
 const payment = object({
   id: integer(), kind: string({ enum: ['habitacion','experiencia'] }), booking_id: integer(), user_id: integer(),
@@ -66,3 +66,4 @@ export const operationsPaths = {
     }),
   },
 };
+
